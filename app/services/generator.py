@@ -6,28 +6,38 @@ from app.schemas import Category, Evidence, Requirement
 
 
 KEYWORDS: list[tuple[Category, tuple[str, ...]]] = [
+    (Category.BUSINESS, ("business rule", "affordability", "debt-to-income ratio", "shall be declined", "eligible for manual review", "threshold")),
+    (Category.USABILITY, ("view", "see", "display", "show", "upload", "accessible", "user-friendly", "easy to use")),
     (Category.SECURITY, ("authentication", "authorisation", "authorization", "encrypt", "security", "access", "mfa")),
-    (Category.PRIVACY, ("personal data", "privacy", "consent", "retention", "mask")),
-    (Category.REGULATORY, ("regulation", "compliance", "policy", "legal", "kyc")),
+    (Category.PRIVACY, ("personal data", "personal information", "identity details", "identity information", "proof of address", "privacy", "consent", "retention", "mask")),
+    (Category.REGULATORY, ("regulation", "compliance", "policy", "legal", "kyc", "mandatory field", "reporting schema")),
     (Category.PERFORMANCE, ("response", "performance", "latency", "throughput", "seconds")),
     (Category.AVAILABILITY, ("availability", "recovery", "uptime", "reliable")),
     (Category.INTEGRATION, ("api", "integration", "legacy", "interface")),
-    (Category.AUDIT, ("audit", "report", "logging", "trace")),
-    (Category.DATA, ("data", "database", "record", "document")),
-    (Category.OPERATIONAL, ("monitor", "maintenance", "deployment", "operation")),
+    (Category.AUDIT, ("audit", "report", "logging", "trace", "record", "recorded", "recording", "retain", "preserve", "evidence", "rationale", "disposition", "reconcile")),
+    (Category.DATA, ("data", "database", "document", "documents", "income", "liabilities", "transaction reference", "reference number")),
+    (Category.OPERATIONAL, ("maintenance", "deployment", "operation")),
 ]
 
 
 def classify(text: str) -> list[Category]:
-    found = [category for category, terms in KEYWORDS if any(term in text.lower() for term in terms)]
-    return found or [Category.FUNCTIONAL]
+    found = [category for category, terms in KEYWORDS if any(
+        re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I)
+        for term in terms
+    )]
+    # Functional behavior can also carry data, security, performance, or other
+    # quality dimensions; retain it rather than turning classification into a
+    # single-label choice whenever a secondary keyword is present.
+    if Category.FUNCTIONAL not in found:
+        found.insert(0, Category.FUNCTIONAL)
+    return found
 
 
 def _candidate_sentences(chunks: list[dict]) -> list[tuple[dict, str]]:
     candidates = []
     for chunk in chunks:
         for sentence in re.split(r"(?<=[.!?])\s+", chunk["text"]):
-            if len(sentence) >= 35 and re.search(r"\b(shall|must|should|will|require|ensure|support|allow)\b", sentence, re.I):
+            if len(sentence) >= 35 and re.search(r"\b(shall|must|should|may|will|require|ensure|support|allow)\b", sentence, re.I):
                 candidates.append((chunk, sentence.strip()))
     return candidates
 

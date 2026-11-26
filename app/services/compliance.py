@@ -18,22 +18,23 @@ FINANCIAL_CONTROLS = [
 
 INDIA_RBI_CONTROLS = [
     {
-        "id": "RBI-KYC-CDD", "title": "RBI Master Direction — Know Your Customer (KYC), 2016",
-        "url": "https://www.rbi.org.in/commonman/Upload/English/Notification/PDFs/MD18KYCF6E92C82E1E1419D87323E3869BC9F13.pdf",
-        "version": "Updated 6 November 2024", "terms": ("kyc", "customer due diligence", "cdd", "onboarding", "verification"),
-        "applicability": "Confirm applicability to the regulated entity and customer/onboarding flow.",
-        "control": "Customer due diligence, KYC record handling, and required review/approval checkpoints.",
+        "id": "RBI-KYC-CDD", "title": "RBI KYC applicability notice — entity-specific directions",
+        "url": "https://www.rbi.org.in/Scripts/BS_CircularIndexDisplay.aspx?Id=13171",
+        "version": "RBI/2025-26/101, 28 November 2025; verify later amendments",
+        "terms": ("kyc", "customer due diligence", "cdd", "onboarding", "verification"),
+        "applicability": "Identify the regulated entity and product first, then confirm its current RBI KYC direction with an authorised compliance/legal reviewer. The 2025 notice updates KYC references for payment system participants to the Commercial Banks KYC Directions, 2025; other RBI-regulated entities must use their applicable entity-specific directions.",
+        "control": "Applicability check only: select the current entity-specific KYC source before deriving due-diligence, recordkeeping, reporting, or approval requirements. Do not treat the 2016 direction as universally current.",
     },
     {
         "id": "RBI-ITG-2023", "title": "RBI IT Governance, Risk, Controls and Assurance Practices Directions, 2023",
-        "url": "https://systemhealth.rbi.org.in/Scripts/BS_ViewMasDirections.aspx_id%3D12562%283%29.html",
+        "url": "https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12562",
         "version": "Effective 1 April 2024", "terms": ("audit", "availability", "recovery", "security", "access", "risk", "incident", "governance"),
         "applicability": "Confirm regulated-entity scope and the system's materiality classification.",
         "control": "IT governance, risk management, assurance, continuity, and audit evidence.",
     },
     {
         "id": "RBI-DPSC-2021", "title": "RBI Master Direction on Digital Payment Security Controls",
-        "url": "https://systemhealth.rbi.org.in/Scripts/BS_ViewMasDirections.aspx_id%3D12032%283%29.html",
+        "url": "https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12032",
         "version": "18 February 2021", "terms": ("payment", "transaction", "authentication", "mfa", "fraud", "credential", "reconciliation"),
         "applicability": "Confirm that the product/channel is within the Direction's regulated-entity scope.",
         "control": "Authentication, fraud-risk management, application security lifecycle, and reconciliation controls.",
@@ -89,6 +90,16 @@ def analyse(requirements: list[Requirement], jurisdiction: str = "Cross-jurisdic
             kind, level, rationale = risk_categories[category]
             risk_id = f"RISK-{len(risks) + 1:03d}"
             risks.append(RiskEntry(id=risk_id, requirement_id=requirement.id, title=f"{kind} risk for {requirement.id}", category=kind, level=level, rationale=rationale, mitigation="Define a measurable control, test evidence, accountable owner, and approval gate.", owner_role="Compliance officer" if kind in {"Compliance", "Privacy"} else "Security / technical owner"))
+        if any(mapping.control_id == "FIN-TRANSACTION" for mapping in requirement.compliance_mappings):
+            risk_id = f"RISK-{len(risks) + 1:03d}"
+            risks.append(RiskEntry(
+                id=risk_id, requirement_id=requirement.id,
+                title=f"Transaction-integrity risk for {requirement.id}",
+                category="Operational", level="Medium",
+                rationale="Duplicate, omitted, reversed, or unreconciled financial transactions can misstate or misroute funds; confirm exposure with the payment owner.",
+                mitigation="Define idempotency, reconciliation, reversal, approval, and transaction-integrity test evidence with an accountable owner.",
+                owner_role="Payments / operations risk owner",
+            ))
         for evidence in requirement.evidence:
             traceability.append(TraceabilityRecord(requirement_id=requirement.id, source_document=evidence.document_name, source_chunk_id=evidence.chunk_id, control_ids=[mapping.control_id for mapping in requirement.compliance_mappings], risk_ids=[risk.id for risk in risks if risk.requirement_id == requirement.id]))
     return risks, traceability

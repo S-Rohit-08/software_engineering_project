@@ -7,3 +7,8 @@ data/*.json
 *.pyc
 .env
 .DS_Store
+
+# Local installers, scratch outputs, and generated test data
+work/
+.pytest-tmp-check/
+test-run-*/

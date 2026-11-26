@@ -68,6 +68,7 @@ class TraceabilityRecord(BaseModel):
 
 class ApprovalDecision(BaseModel):
     id: str
+    subject_revision: int | None = None
     subject_type: Literal["Requirement", "SDLC", "Compliance mapping", "Release"]
     subject_id: str
     decision: Literal["Approved", "Rejected", "Needs review"]
@@ -82,6 +83,9 @@ class EvaluationMetrics(BaseModel):
     citation_coverage: float = Field(ge=0, le=1)
     measurable_acceptance_coverage: float = Field(ge=0, le=1)
     control_coverage: float = Field(default=0, ge=0, le=1)
+    traceability_coverage: float = Field(default=0, ge=0, le=1)
+    ambiguity_findings: int = 0
+    conflict_findings: int = 0
     open_high_issues: int = 0
     open_risks: int = 0
     human_review_coverage: float = Field(ge=0, le=1)
@@ -90,6 +94,7 @@ class EvaluationMetrics(BaseModel):
 
 class Requirement(BaseModel):
     id: str
+    revision: int = 1
     statement: str
     categories: list[Category]
     evidence: list[Evidence] = Field(default_factory=list)
@@ -139,6 +144,8 @@ class WorkflowPhase(BaseModel):
 
 class SdlcRecommendation(BaseModel):
     recommended_sdlc: str
+    revision: int = 1
+    approval_status: Literal["Needs review", "Approved", "Rejected"] = "Needs review"
     factors: list[SdlcFactor]
     options: list[SdlcOption]
     justification: str
@@ -151,17 +158,22 @@ class AgentRun(BaseModel):
     responsibility: str
     status: Literal["Completed", "Waiting for human review"]
     output: str
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
     at: datetime
 
 
 class Project(BaseModel):
     id: str
+    owner_id: str | None = None
     functionality: str
     sector: str = "Banking"
     jurisdiction: str = "Cross-jurisdictional"
     created_at: datetime
     documents: list[dict] = Field(default_factory=list)
     requirements: list[Requirement] = Field(default_factory=list)
+    requirement_history: list[Requirement] = Field(default_factory=list)
     quality_issues: list[QualityIssue] = Field(default_factory=list)
     risks: list[RiskEntry] = Field(default_factory=list)
     traceability: list[TraceabilityRecord] = Field(default_factory=list)
@@ -170,5 +182,7 @@ class Project(BaseModel):
     approvals: list[ApprovalDecision] = Field(default_factory=list)
     evaluation: EvaluationMetrics | None = None
     sdlc: SdlcRecommendation | None = None
+    sdlc_history: list[SdlcRecommendation] = Field(default_factory=list)
+    sdlc_revision: int = 0
     agent_runs: list[AgentRun] = Field(default_factory=list)
     audit_log: list[dict] = Field(default_factory=list)

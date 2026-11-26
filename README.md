@@ -1,11 +1,11 @@
-# FinReq Studio
+# Financial Requirements Assistant
 
-FinReq Studio is a financial-sector requirements engineering prototype built around a Retrieval-Augmented Generation (RAG) workflow. It turns stakeholder responses and supporting documents into traceable draft requirements, reviewable engineering-control suggestions, derived requirements artefacts, and an SDLC advisory for human review. The prototype includes cross-jurisdictional control themes and a small India/RBI source pack; it does not claim complete regulatory coverage.
+Financial Requirements Assistant is a financial-sector requirements engineering application built around a retrieval-grounded generation workflow. It turns a single project-context prompt and optional supporting documents into traceable draft requirements, reviewable engineering-control suggestions, project documents, and a development lifecycle recommendation for human review. The project includes cross-jurisdictional control themes and a small India/RBI source pack; it does not claim complete regulatory coverage.
 
 ## Agent workflow
 
 1. **Requirements Agent** — retrieves approved evidence, creates and classifies draft requirements, attaches citations, and runs deterministic quality checks.
-2. **Compliance & Risk Agent** — maps requirements to cross-jurisdictional financial engineering-control themes and, when India is selected, a small RBI source catalogue; it builds a risk register and source-to-requirement-to-control traceability records.
+2. **Compliance & Risk Agent** — maps requirements to cross-jurisdictional financial engineering-control themes and, when India is identified in the project context, a small RBI source catalogue; it builds a risk register and source-to-requirement-to-control traceability records.
 3. **Documentation Agent** — derives an exportable SRS, user stories, use cases, risk register, compliance-control matrix, traceability matrix, assumptions/dependencies, and open issues.
 4. **Governance & SDLC Agent** — consumes the reviewed requirement set, uses its security, privacy, regulatory, audit, integration, and risk signals to rank SDLC options and generate workflow approval gates.
 
@@ -13,24 +13,24 @@ The hand-off is explicit and sequential: compliance, risk, and documentation run
 
 ## Highlights
 
-- Ten-prompt, answer-driven stakeholder interview that gathers the workflow, decisions, exceptions, integrations, controls, scale, and delivery constraints needed for SDLC analysis.
-- Upload and process `.txt`, `.md`, `.csv`, `.pdf`, and `.docx` source documents.
-- Mask common account/card, tax-ID, and national-ID-like patterns before indexing.
+- Single project-context prompt for the goal, users, workflow, rules, exceptions, controls, scale, and delivery constraints; missing details remain for human review rather than triggering follow-up questions.
+- Upload and process optional `.txt`, `.md`, `.csv`, `.pdf`, and `.docx` source documents. Prototype limits are 10 files, 5 MB per file, 20 MB total, 350,000 extracted source characters, 500 indexed chunks, and 20,000 project-context characters per project.
+- Mask common account/card, tax-ID, national-ID-like, email, phone, and IBAN patterns before indexing or LLM processing; model calls use separate system guardrails that treat retrieved and uploaded content as untrusted data.
 - Store embeddings in a persistent, per-project ChromaDB collection.
-- Automatically index versioned cross-jurisdictional financial control summaries; add the small RBI reference-summary pack only when India is selected. Project uploads remain separate sources.
+- Automatically index versioned cross-jurisdictional financial control summaries; add the small RBI reference-summary pack when India is stated in the project context. Project uploads remain separate sources.
 - Inspect retrieved evidence before generating requirements.
 - Generate requirements with citations to the retrieved source chunks.
-- Review deterministic quality findings and approve, reject, or return requirements for review.
-- Turn quality findings into a requirement-specific clarification queue, so incomplete or ambiguous drafts return to stakeholder review.
-- Produce a transparent SDLC recommendation, record its human approval or return-for-review decision, and export the complete project audit trail as JSON.
-- Calculate transparent prototype evaluation metrics for citation coverage, measurable acceptance coverage, control coverage, open risks/issues, and human-review coverage.
-- Use a reviewable financial control register, with India/RBI source suggestions available when India is selected.
-- Export derived SRS, user-story, use-case, risk, compliance-control, traceability, and open-issue artefacts through the project JSON or `/api/projects/{project_id}/artefacts`.
+- Quality analysis flags incomplete or ambiguous drafts for human review.
+- Produce a transparent SDLC recommendation. When configured, the LLM extracts eleven decision factors only with exact source quotes; unsupported or missing factors are excluded from ranking. A deterministic, equal-weight fit comparison ranks nine documented model profiles. Scores are relative fit points out of 100, not probabilities or measured accuracy. Profiles and factor scales are an explicit baseline pending independent expert elicitation and benchmark labels; close rankings are flagged for human judgment. The run record includes the factor-extraction fallback reason when LLM evidence is rejected or the provider request fails. Record multi-role approvals and export the complete project audit trail as JSON.
+- Record agent provider/model labels and prompt-set version in each run audit entry; increment the prompt version when changing prompt files. Calculate project-level coverage proxies and use the annotation-driven benchmark in [evaluation/README.md](evaluation/README.md) to compare extraction, classification, citation correctness, ambiguity/conflict detection, processing time, expert SDLC agreement, and stakeholder satisfaction. The bundled financial cases are synthetic seed annotations requiring domain-expert validation; no research performance claims are included.
+- Use a reviewable financial control register, with India/RBI source suggestions available when India is stated in the project context.
+- Export SRS, user stories, structured use-case templates, stakeholder-described workflow steps, category-filtered data/interface requirements, risk, compliance-control, traceability, and open-issue artefacts through project JSON or `/api/projects/{project_id}/artefacts`. Missing actors, triggers, preconditions, or exception paths are marked for stakeholder confirmation rather than invented.
+- Download a structured Software Requirements Specification (SRS) in Word format, with explicit draft status, traceable requirements, interface/data/quality sections, acceptance criteria, assumptions, open issues, and approval fields. Unknown details are marked for stakeholder confirmation.
 
 ## RAG Flow
 
 ```text
-Stakeholder interview + uploaded documents
+Single project-context prompt + optional uploaded documents
      + financial control summaries and optional jurisdiction sources
               |
        Mask sensitive patterns
@@ -63,17 +63,49 @@ Open http://127.0.0.1:8000.
 
 To use a different port, replace `8000` in the start command, for example `--port 8080`, then open `http://127.0.0.1:8080`.
 
+## Access control and approvals
+
+Local development runs in open mode when `FINREQ_AUTH_USERS` is unset. Do not expose that mode to a network. Set `APP_ENV=production` to make startup fail unless users are configured. Production deployment must also terminate HTTPS at a trusted reverse proxy.
+
+Configure `FINREQ_AUTH_USERS` in `.env` as a JSON array. Store only SHA-256 hashes of high-entropy tokens, never the tokens themselves. Production also requires a Fernet encryption key for project JSON and source text stored by ChromaDB:
+
+```text
+APP_ENV=production
+APP_DATA_ENCRYPTION_KEY=generated-fernet-key
+FINREQ_AUTH_USERS=[{"username":"analyst1","role":"business_analyst","token_sha256":"64-lowercase-hex-characters"}]
+```
+
+Create a token and its hash in PowerShell, then put the hash in the configuration and give the token to that reviewer through a secure channel:
+
+```powershell
+$token = python -c "import secrets; print(secrets.token_urlsafe(32))"
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($token))).ToLower()
+$token
+$hash
+$encryptionKey = python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+$encryptionKey
+```
+
+Keep the encryption key in a managed secret store and back it up securely. Losing the key makes encrypted project data unreadable. ChromaDB document text and string metadata are encrypted at the application layer; embeddings and database indexes are not. Use encrypted volumes for the entire data directory, and reindex existing collections after enabling encryption.
+
+Supported roles are `admin`, `business_analyst`, `product_owner`, `security_officer`, `compliance_officer`, `risk_manager`, `project_manager`, `architect`, `auditor`, and `operations`. The browser keeps the token in session storage and sends it in the `X-API-Key` header. Projects are visible to their creator and administrators; auditors have read-only access. Requirement approvals collect business analyst and product owner decisions, with security, compliance, and risk roles added when the requirement calls for them. SDLC approval collects project manager, architect, security, and compliance decisions. An administrator can access every project but cannot substitute for the separate reviewer roles when authentication is configured.
+
+This is a configurable prototype access layer, not a replacement for enterprise identity management, MFA, token rotation and revocation workflows, rate limiting, or managed secrets. Do not use it for real financial data until those controls and deployment security have been independently reviewed.
+
 ## LLM Configuration
 
-The project works without an API key. In this local mode, it uses deterministic local embeddings for ChromaDB retrieval and creates evidence-only requirement drafts.
+The project works without an API key. In this local mode, it uses deterministic local embeddings for ChromaDB retrieval and creates evidence-only requirement drafts. Model guardrails reduce prompt-injection risk but do not guarantee detection of every malicious or misleading source; human review remains mandatory.
 
-To enable OpenAI-compatible embeddings and LLM-generated requirements, create a `.env` file in the project root:
+To enable LLM-generated requirements, create a `.env` file in the project root. Chat uses `LLM_BASE_URL` and `LLM_API_KEY`. Embeddings can use a separate `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, and `EMBEDDING_API_KEY`; never send one provider's key to another provider. Set `EMBEDDING_PROVIDER=local` for local hashed vectors, or `remote` for the configured embedding endpoint. Confirm provider, data residency, retention, and institutional approval before sending sensitive work to a hosted provider; use local Ollama for local model and embedding processing.
 
 ```text
 LLM_API_KEY=your_new_api_key
-LLM_BASE_URL=https://api.openai.com/v1
-LLM_MODEL=gpt-4o-mini
-EMBEDDING_MODEL=text-embedding-3-small
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=openai/gpt-oss-120b
+EMBEDDING_PROVIDER=remote
+EMBEDDING_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+EMBEDDING_API_KEY=your_gemini_api_key
+EMBEDDING_MODEL=gemini-embedding-2
 
 APP_DATA_DIR=data
 VECTOR_DB_PATH=data/chroma
@@ -85,12 +117,11 @@ Keep API keys only in `.env`, which is ignored by Git. Never add a key to source
 
 ## Using the App
 
-1. Enter the financial functionality, business objective, and users/roles.
-2. Complete the adaptive interview and optionally attach policy or requirement documents.
-3. Create the project. The app masks, chunks, and indexes the sources.
-4. Review the retrieved evidence or use the evidence search field to query the vector index.
-5. Generate evidence-grounded requirements and review their citations, confidence, risk, and acceptance criteria.
-6. Record requirement approval decisions, run the SDLC analysis, and export the project JSON when ready.
+1. Describe the project in the single context prompt and optionally attach policy or requirement documents.
+2. Create the project. The app masks, chunks, and indexes the sources.
+3. Review the retrieved evidence or use the evidence search field to query the vector index.
+4. Generate evidence-grounded requirements and review their citations, confidence, risk, and acceptance criteria.
+5. Record requirement approval decisions, run the SDLC analysis, and export the project JSON when ready.
 
 Try the included [digital onboarding policy](sample_data/digital_onboarding_policy.txt) with the functionality `Digital customer onboarding and KYC`.
 
@@ -100,6 +131,7 @@ Try the included [digital onboarding policy](sample_data/digital_onboarding_poli
 | --- | --- | --- |
 | `GET` | `/api/rag/status` | Safe RAG configuration and provider status; never returns secrets. |
 | `POST` | `/api/projects` | Create a project and index its source chunks. |
+| `DELETE` | `/api/projects/{project_id}` | Permanently delete an owned project and its indexed source collection. |
 | `GET` | `/api/projects/{project_id}/retrieval?query=...` | Retrieve the highest-ranked ChromaDB evidence chunks. |
 | `POST` | `/api/projects/{project_id}/requirements` | Generate evidence-grounded draft requirements. |
 | `POST` | `/api/projects/{project_id}/sdlc` | Generate the SDLC recommendation. |
@@ -148,4 +180,4 @@ Run the automated test suite from the project root:
 
 ## Limitations
 
-This is a local prototype, not a compliance or legal decision system. Cross-jurisdictional entries are engineering themes, not regulations. The RBI catalogue is deliberately small and its applicability must be confirmed by authorised compliance/legal reviewers. Other jurisdictions require institution-approved, versioned reference sources. Before production use, add authentication, RBAC/MFA, encrypted durable storage, formal retention policies, monitoring, and a formal approval workflow. Saved project JSON records are local runtime data and are excluded from version control.
+This is a local prototype, not a compliance or legal decision system. Cross-jurisdictional entries are engineering themes, not regulations. The RBI catalogue is deliberately small and its applicability must be confirmed by authorised compliance/legal reviewers. Its KYC item is an entity-specific applicability check based on RBI's November 2025 update, not a universal control mapping. Other jurisdictions require institution-approved, versioned reference sources. Before production use, replace the prototype access layer with enterprise identity and MFA, add token rotation and revocation, managed encrypted durable storage, formal retention scheduling and deletion verification, monitoring, and an independent security review. The prototype exposes owner-scoped permanent project deletion, including the associated vector collection, but does not implement automated retention schedules or backups. The application key encrypts saved project JSON and source text/metadata; embeddings remain sensitive derived data and require encrypted disk protection. Saved project records are local runtime data and are excluded from version control.

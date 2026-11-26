@@ -5,6 +5,8 @@ import os
 import hashlib
 import logging
 import re
+
+from cryptography.fernet import Fernet, InvalidToken
 from urllib.parse import urlparse
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -61,26 +63,42 @@ def _embed(texts: list[str]) -> list[list[float]]:
     """Embed with the configured provider, retaining local retrieval on provider failures."""
     if not texts:
         return []
-    if local_llm_configured():
+    embedding_provider = os.getenv("EMBEDDING_PROVIDER", "auto").casefold()
+    if embedding_provider == "local":
+        return [_local_embed(text) for text in texts]
+    embedding_base = os.getenv("EMBEDDING_BASE_URL", "").rstrip("/")
+    if local_llm_configured() and not embedding_base and embedding_provider != "remote":
         try:
             return _embed_ollama(texts)
         except (HTTPError, URLError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             logger.warning("Local Ollama embedding unavailable; using local hashed vectors: %s", exc)
             return [_local_embed(text) for text in texts]
-    if not provider_configured():
+    base_url = embedding_base or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    llm_base = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    separate_provider = bool(embedding_base and embedding_base != llm_base)
+    api_key = os.getenv("EMBEDDING_API_KEY") if separate_provider else (os.getenv("EMBEDDING_API_KEY") or os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY"))
+    # Never send the Groq chat credential to the separately configured Gemini endpoint.
+    if not api_key:
         return [_local_embed(text) for text in texts]
     payload = {"model": os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"), "input": texts}
-    base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     request = Request(
         f"{base_url}/embeddings",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {_api_key()}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urlopen(request, timeout=35) as response:  # noqa: S310 - operator-configured API URL
             result = json.loads(response.read().decode("utf-8"))
-        vectors = [item["embedding"] for item in sorted(result["data"], key=lambda item: item["index"])]
+        items = result["data"]
+        if not isinstance(items, list):
+            raise ValueError("response contained invalid embedding data")
+        # Most OpenAI-compatible providers include indices and may return them
+        # out of order. Gemini's compatibility endpoint can omit `index`; in
+        # that case preserve the response order, which matches the input order.
+        if all(isinstance(item, dict) and "index" in item for item in items):
+            items = sorted(items, key=lambda item: item["index"])
+        vectors = [item["embedding"] for item in items]
         if len(vectors) != len(texts) or not all(isinstance(vector, list) and vector for vector in vectors):
             raise ValueError("response contained incomplete embedding data")
         return vectors
@@ -108,6 +126,26 @@ class VectorStore:
         root = Path(os.getenv("VECTOR_DB_PATH", Path(os.getenv("APP_DATA_DIR", "data")) / "chroma"))
         root.mkdir(parents=True, exist_ok=True)
         self.client = chromadb.PersistentClient(path=str(root))
+        key = os.getenv("APP_DATA_ENCRYPTION_KEY")
+        try:
+            self._cipher = Fernet(key.encode("ascii")) if key else None
+        except (ValueError, UnicodeEncodeError) as exc:
+            raise RuntimeError("APP_DATA_ENCRYPTION_KEY must be a valid Fernet key.") from exc
+
+    def _protect(self, value: str) -> str:
+        if self._cipher is None or not value:
+            return value
+        return "enc1:" + self._cipher.encrypt(value.encode("utf-8")).decode("ascii")
+
+    def _restore(self, value: str) -> str:
+        if not value.startswith("enc1:"):
+            return value
+        if self._cipher is None:
+            raise RagConfigurationError("This vector collection is encrypted; configure APP_DATA_ENCRYPTION_KEY.")
+        try:
+            return self._cipher.decrypt(value[5:].encode("ascii")).decode("utf-8")
+        except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError) as exc:
+            raise RagConfigurationError("Vector data could not be decrypted with the configured key.") from exc
 
     @staticmethod
     def _collection_name(project_id: str) -> str:
@@ -120,10 +158,17 @@ class VectorStore:
         local_provider = local_llm_configured()
         llm_available = remote_provider or local_provider
         embedding_model = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
-        if local_provider:
+        embedding_provider = os.getenv("EMBEDDING_PROVIDER", "auto").casefold()
+        embedding_base = os.getenv("EMBEDDING_BASE_URL", "").rstrip("/")
+        llm_base = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        separate_provider = bool(embedding_base and embedding_base != llm_base)
+        embedding_key_configured = bool(os.getenv("EMBEDDING_API_KEY")) if separate_provider else (remote_provider or bool(os.getenv("EMBEDDING_API_KEY")))
+        if local_provider and not embedding_base and embedding_provider != "remote":
             embedding_model = f"{embedding_model} (local Ollama; ChromaDB falls back to hashed vectors if unavailable)"
-        elif not remote_provider:
+        elif embedding_provider == "local" or not embedding_key_configured:
             embedding_model = "Local hashed embeddings (384 dimensions)"
+        else:
+            embedding_model = f"{embedding_model} via {urlparse(embedding_base or llm_base).hostname}"
         return {
             "vector_database": "ChromaDB",
             "embedding_model": embedding_model,
@@ -150,12 +195,41 @@ class VectorStore:
             collection = self.client.get_or_create_collection(
                 self._collection_name(project_id), metadata={"hnsw:space": "cosine"}
             )
-            collection.upsert(ids=ids, documents=texts, metadatas=metadata, embeddings=_embed(texts))
+            # Keep provider requests bounded and avoid loading all embeddings
+            # for a project into one request or ChromaDB upsert.
+            batch_size = 64
+            for start in range(0, len(texts), batch_size):
+                end = start + batch_size
+                protected_texts = [self._protect(text) for text in texts[start:end]]
+                protected_metadata = [
+                    {key: self._protect(value) if isinstance(value, str) else value for key, value in item.items()}
+                    for item in metadata[start:end]
+                ]
+                collection.upsert(ids=ids[start:end], documents=protected_texts, metadatas=protected_metadata,
+                                  embeddings=_embed(texts[start:end]))
         except RagConfigurationError:
+            try:
+                self.client.delete_collection(self._collection_name(project_id))
+            except Exception:
+                pass
             raise
         except Exception as exc:
+            try:
+                self.client.delete_collection(self._collection_name(project_id))
+            except Exception:
+                pass
             raise RagConfigurationError("The vector database could not index the project sources.") from exc
         return len(texts)
+
+    def delete_project(self, project_id: str) -> None:
+        """Remove a project's persisted source vectors and metadata."""
+        try:
+            self.client.delete_collection(self._collection_name(project_id))
+        except NotFoundError:
+            # Makes a retry safe if storage removal failed after vector cleanup.
+            return
+        except Exception as exc:
+            raise RagConfigurationError("The project's vector data could not be removed.") from exc
 
     def retrieve(self, project_id: str, query: str, limit: int = 6) -> list[dict]:
         try:
@@ -175,14 +249,14 @@ class VectorStore:
         distances = result.get("distances", [[]])[0]
         return [
             {
-                "id": item["chunk_id"],
-                "text": text,
-                "document_id": item["document_id"],
-                "document_name": item["document_name"],
+                "id": self._restore(item["chunk_id"]),
+                "text": self._restore(text),
+                "document_id": self._restore(item["document_id"]),
+                "document_name": self._restore(item["document_name"]),
                 "relevance": round(max(0.0, 1 - (distance / 2)), 2),
-                "source_url": item.get("source_url") or None,
-                "source_version": item.get("source_version") or None,
-                "effective_date": item.get("effective_date") or None,
+                "source_url": self._restore(item.get("source_url", "")) or None,
+                "source_version": self._restore(item.get("source_version", "")) or None,
+                "effective_date": self._restore(item.get("effective_date", "")) or None,
             }
             for text, item, distance in zip(documents, metadata, distances, strict=True)
         ]

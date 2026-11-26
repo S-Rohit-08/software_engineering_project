@@ -14,7 +14,7 @@ from app.services.compliance import analyse as analyse_compliance
 from app.services.artefacts import build as build_artefacts
 from app.services.evaluation import measure
 from app.services.llm import enabled as llm_enabled
-from app.services.llm import explain_sdlc_recommendation, review_financial_risks, review_requirement_quality
+from app.services.llm import extract_sdlc_factors, explain_sdlc_recommendation, review_financial_risks, review_requirement_quality
 
 
 class RequirementsAgent:
@@ -40,14 +40,14 @@ class QualityAnalysisAgent:
         if not llm_enabled():
             return False
         try:
-            stakeholder_answers = [
+            project_context_entries = [
                 chunk.get("text", "")
-                for document in project.documents if document.get("name") == "Stakeholder interview"
+                for document in project.documents if document.get("name") in {"Project context", "Stakeholder interview"}
                 for chunk in document.get("chunks", [])
             ]
             project_context = (
                 f"Functionality: {project.functionality}; sector: {project.sector}; "
-                f"jurisdiction: {project.jurisdiction}; stakeholder answers: {' | '.join(stakeholder_answers)}"
+                f"jurisdiction: {project.jurisdiction}; project context: {' | '.join(project_context_entries)}"
             )
             model_issues = review_requirement_quality(project.requirements, project_context)
         except (RuntimeError, ValueError, TypeError, KeyError):
@@ -112,10 +112,31 @@ class GovernanceSdlcAgent:
 
     def __init__(self) -> None:
         self.llm_assisted = False
+        self.factor_extraction_llm_assisted = False
+        self.factor_extraction_fallback_reason = ""
 
     def run(self, project: Project) -> SdlcRecommendation:
-        project.sdlc = recommend(project.requirements)
+        self.factor_extraction_llm_assisted = False
+        self.factor_extraction_fallback_reason = ""
         self.llm_assisted = False
+        project_context = "\n".join(
+            chunk.get("text", "")
+            for document in project.documents if document.get("name") in {"Project context", "Stakeholder interview"}
+            for chunk in document.get("chunks", [])
+        )
+        assessment = None
+        if llm_enabled():
+            try:
+                assessment = extract_sdlc_factors(project_context or project.functionality, project.requirements)
+                self.factor_extraction_llm_assisted = True
+            except (RuntimeError, ValueError, TypeError, KeyError) as exc:
+                # Fall back to conservative source-matching rules; scoring will
+                # explicitly label those factors and exclude unknowns.
+                self.factor_extraction_fallback_reason = f"{type(exc).__name__}: {str(exc)[:220]}"
+                assessment = None
+        else:
+            self.factor_extraction_fallback_reason = "LLM provider is not configured; using evidence-matched rule fallback."
+        project.sdlc = recommend(project.requirements, project, assessment)
         if llm_enabled():
             try:
                 self.llm_assisted = explain_sdlc_recommendation(project.sdlc, project.requirements)

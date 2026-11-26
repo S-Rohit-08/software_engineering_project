@@ -1,6 +1,54 @@
 from __future__ import annotations
 
-from app.schemas import Category, Requirement, SdlcFactor, SdlcOption, SdlcRecommendation, WorkflowPhase
+import re
+
+from app.schemas import Category, Project, Requirement, SdlcFactor, SdlcOption, SdlcRecommendation, WorkflowPhase
+
+
+# Shared factors use a 1–5 scale. Unknown factors are excluded from comparison.
+# The model profiles encode general method characteristics from the project's
+# stated selection criteria; they are an explicit baseline pending expert
+# elicitation, not empirically trained or expert-calibrated parameters.
+_FACTOR_LABELS = {
+    "stability": ("Requirement stability", "Unstable / changing", "Stable / fixed"),
+    "clarity": ("Requirement clarity", "Unclear / incomplete", "Clear / specified"),
+    "failure_impact": ("Consequence of failure", "Low impact", "Very high impact"),
+    "risk_uncertainty": ("Risk and uncertainty", "Well understood / low uncertainty", "High uncertainty needing repeated risk analysis"),
+    "complexity": ("Technical complexity", "Low / standalone", "High / integrated"),
+    "prototype_need": ("Need for prototyping", "Little need", "Strong need"),
+    "schedule_pressure": ("Schedule pressure", "Flexible", "Urgent / time-boxed"),
+    "feedback": ("Stakeholder feedback availability", "Unavailable / infrequent", "Available / frequent"),
+    "verification": ("Verification and validation rigor", "Ordinary testing", "Formal requirement-linked V&V"),
+    "delivery_cadence": ("Delivery cadence", "One planned release", "Continuous / frequent releases"),
+    "modularity": ("Scope modularity", "Tightly coupled", "Independent deliverable increments"),
+}
+
+# Suitability profiles share the same factors. Equal factor weights are used
+# until qualified reviewers provide defensible weights (for example through
+# pairwise comparison); unknown evidence never receives an assumed score.
+_MODEL_PROFILES: dict[str, dict[str, int]] = {
+    "Waterfall": {"stability": 5, "clarity": 5, "failure_impact": 3, "risk_uncertainty": 1, "complexity": 3, "prototype_need": 1, "schedule_pressure": 2, "feedback": 2, "verification": 3, "delivery_cadence": 1, "modularity": 2},
+    "V-Shape": {"stability": 5, "clarity": 5, "failure_impact": 5, "risk_uncertainty": 2, "complexity": 3, "prototype_need": 1, "schedule_pressure": 2, "feedback": 2, "verification": 5, "delivery_cadence": 1, "modularity": 2},
+    "Prototyping": {"stability": 2, "clarity": 1, "failure_impact": 3, "risk_uncertainty": 3, "complexity": 3, "prototype_need": 5, "schedule_pressure": 3, "feedback": 5, "verification": 2, "delivery_cadence": 3, "modularity": 2},
+    "RAD": {"stability": 2, "clarity": 3, "failure_impact": 2, "risk_uncertainty": 2, "complexity": 2, "prototype_need": 3, "schedule_pressure": 5, "feedback": 5, "verification": 2, "delivery_cadence": 4, "modularity": 5},
+    "Spiral": {"stability": 2, "clarity": 2, "failure_impact": 5, "risk_uncertainty": 5, "complexity": 5, "prototype_need": 5, "schedule_pressure": 2, "feedback": 3, "verification": 4, "delivery_cadence": 3, "modularity": 3},
+    "Incremental": {"stability": 3, "clarity": 4, "failure_impact": 3, "risk_uncertainty": 3, "complexity": 4, "prototype_need": 2, "schedule_pressure": 3, "feedback": 3, "verification": 3, "delivery_cadence": 4, "modularity": 5},
+    "Agile": {"stability": 1, "clarity": 2, "failure_impact": 2, "risk_uncertainty": 2, "complexity": 3, "prototype_need": 3, "schedule_pressure": 3, "feedback": 5, "verification": 2, "delivery_cadence": 4, "modularity": 3},
+    "DevSecOps": {"stability": 3, "clarity": 3, "failure_impact": 4, "risk_uncertainty": 4, "complexity": 4, "prototype_need": 2, "schedule_pressure": 3, "feedback": 3, "verification": 5, "delivery_cadence": 5, "modularity": 4},
+    "Agile–V-Model hybrid": {"stability": 3, "clarity": 4, "failure_impact": 5, "risk_uncertainty": 4, "complexity": 4, "prototype_need": 2, "schedule_pressure": 3, "feedback": 4, "verification": 5, "delivery_cadence": 4, "modularity": 3},
+}
+
+_MODEL_SUITABILITY = {
+    "Waterfall": "Stable, well-specified scope planned through sequential stages and a controlled release.",
+    "V-Shape": "Stable, well-specified scope where each specification stage has corresponding verification and validation.",
+    "Prototyping": "Unclear user needs or interfaces that should be explored through prototypes and stakeholder feedback.",
+    "RAD": "Time-boxed delivery with available users and modular scope that can be developed rapidly.",
+    "Spiral": "High uncertainty, technical complexity, or failure impact that needs repeated risk analysis and risk-reduction cycles.",
+    "Incremental": "Scope that can be divided into independently valuable, testable releases.",
+    "Agile": "Evolving requirements supported by frequent stakeholder feedback and iterative delivery.",
+    "DevSecOps": "Frequent or continuous delivery where automated security and operational assurance are central.",
+    "Agile–V-Model hybrid": "Evolving scope combined with formal verification, validation, and assurance gates.",
+}
 
 
 def _requirement_ids(requirements: list[Requirement], categories: set[Category]) -> list[str]:
@@ -11,78 +59,112 @@ def _factor(name: str, score: int, value: str, rationale: str, requirement_ids: 
     return SdlcFactor(name=name, score=score, value=value, rationale=rationale, requirement_ids=requirement_ids or [])
 
 
-def _score(base: int, adjustments: list[tuple[bool, int]]) -> int:
-    return max(0, min(100, base + sum(amount for applies, amount in adjustments if applies)))
+def _fit_score(values: dict[str, int], known: set[str], profile: dict[str, int]) -> int:
+    """Equal-weight profile similarity; 0–100 is relative fit, not probability."""
+    if not known:
+        return 50
+    mean_distance = sum(abs(values[key] - profile[key]) / 4 for key in known) / len(known)
+    return round(100 * (1 - mean_distance))
 
 
-def recommend(requirements: list[Requirement]) -> SdlcRecommendation:
-    """Rank requested SDLC models from requirement signals without inventing project facts."""
-    categories = {category for requirement in requirements for category in requirement.categories}
-    needs_review = sum(requirement.approval_status != "Approved" for requirement in requirements)
-    measurable = sum(bool(requirement.acceptance_criteria) and not any("reviewer" in item.lower() for item in requirement.acceptance_criteria) for requirement in requirements)
-    high_risk = sum(requirement.risk_level == "High" for requirement in requirements)
-    security_or_compliance = {Category.SECURITY, Category.PRIVACY, Category.REGULATORY, Category.AUDIT}
-    risk_ids = _requirement_ids(requirements, security_or_compliance)
-    integration_ids = _requirement_ids(requirements, {Category.INTEGRATION, Category.DATA})
-    stakeholder_ids = _requirement_ids(requirements, {Category.STAKEHOLDER, Category.USABILITY, Category.BUSINESS})
+def _matched_evidence(text: str, patterns: tuple[str, ...]) -> tuple[re.Match | None, int | None]:
+    """Return one explicit evidence match and its factor score; otherwise unknown."""
+    for score, pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            prefix = text[max(0, match.start() - 45):match.start()]
+            if re.search(r"\b(no|not|without|never|rarely|hardly)\b[^.!?;]{0,40}$", prefix, re.IGNORECASE):
+                continue
+            return match, score
+    return None, None
 
-    stability_score = 2 if needs_review else 4
-    clarity_score = 4 if measurable == len(requirements) else 2 if measurable == 0 else 3
-    risk_score = 5 if high_risk or risk_ids else 3
-    complexity_score = 4 if integration_ids else 2
-    early_prototype_score = 4 if clarity_score <= 2 or complexity_score >= 4 else 3
-    time_score = 3
-    involvement_score = 4 if stakeholder_ids else 3
-    change_score = 3
-    iterative_score = 4 if clarity_score <= 2 or needs_review else 3
-    risk_analysis_score = 5 if risk_score >= 5 or complexity_score >= 4 else 3
 
-    factors = [
-        _factor("Requirement stability", stability_score, "Needs validation" if needs_review else "Baseline approved", "Draft or unapproved requirements indicate that stability has not yet been demonstrated." if needs_review else "All requirements have an explicit approval status.", [requirement.id for requirement in requirements if requirement.approval_status != "Approved"]),
-        _factor("Requirement clarity", clarity_score, "Low" if clarity_score <= 2 else "Moderate" if clarity_score == 3 else "High", "Measured from the presence of concrete, non-placeholder acceptance criteria.", [requirement.id for requirement in requirements if not requirement.acceptance_criteria or any("reviewer" in item.lower() for item in requirement.acceptance_criteria)]),
-        _factor("Risk", risk_score, "High" if risk_score >= 5 else "Medium", "Derived from stated high risk and security, privacy, regulatory, or audit classifications.", risk_ids),
-        _factor("Complexity", complexity_score, "High" if complexity_score >= 4 else "Low", "Integration and data-management requirements increase coordination and technical complexity.", integration_ids),
-        _factor("Need for early prototype", early_prototype_score, "Likely" if early_prototype_score >= 4 else "Confirm with stakeholders", "Unclear requirements or integration complexity make early learning and validation valuable."),
-        _factor("Time constraints", time_score, "Not evidenced", "No schedule or deadline evidence is available in the generated requirements; confirm this with the project sponsor."),
-        _factor("Customer involvement", involvement_score, "Evidenced" if stakeholder_ids else "Not evidenced", "Derived only from business, stakeholder, or usability requirements; otherwise this must be confirmed.", stakeholder_ids),
-        _factor("Frequency of changes", change_score, "Not evidenced", "Requirement documents do not establish the expected change rate; confirm with product and business stakeholders."),
-        _factor("Need for iterative development", iterative_score, "Likely" if iterative_score >= 4 else "Confirm with stakeholders", "Unapproved or unclear requirements benefit from repeated review and validation cycles."),
-        _factor("Need for risk analysis", risk_analysis_score, "High" if risk_analysis_score >= 5 else "Medium", "Security/compliance concerns or complex integration warrant explicit risk analysis.", sorted(set(risk_ids + integration_ids))),
-    ]
+def _rule_assessment(text: str) -> dict[str, dict]:
+    """Conservative evidence-only fallback used when LLM factor extraction fails."""
+    patterns = {
+        "stability": ((1, r"\b(frequent(?:ly)? changing|changes every|evolving requirements|rapidly changing)\b"), (5, r"\b(stable requirements|rarely change|fixed requirements|finali[sz]ed|unchangeable)\b")),
+        "clarity": ((1, r"\b(unclear|uncertain|not specified|incomplete requirements|requirements are vague|unknown requirements)\b"), (5, r"\b(fully specified|clearly defined|clearly documented|requirements are clear|scope.{0,30}fixed|acceptance criteria.{0,30}defined|finali[sz]ed)\b")),
+        "failure_impact": ((1, r"\b(non[- ]critical|minor inconvenience|low impact|use the existing (?:booklet|manual|paper process)|existing (?:booklet|manual) is available as a fallback|temporarily unavailable.{0,60}(?:use|using) the existing.{0,30}(?:booklet|manual|paper process))\b"), (5, r"\b(serious consequences|severe consequences|serious harm|life[- ]threatening|financial loss|critical service|major outage)\b")),
+        "risk_uncertainty": ((1, r"\b(low uncertainty|well[- ]understood risks?|proven technology|well[- ]known solution|routine risks?)\b"), (5, r"\b(uncertaint(?:y|ies)|unknowns?|unproven technology|emerging risks?|repeated risk analysis|ongoing risk assessment|identify and address potential problems|evaluate potential risks?)\b")),
+        "complexity": ((1, r"\b(small[, ]+standalone|simple standalone|no external integrations|no external system connections)\b"), (5, r"\b(multiple integrations|complex integration|enterprise[- ]wide|national scale|millions of|thousands of)\b")),
+        "prototype_need": ((1, r"\b(no prototype|no prototyping|no experimental features)\b"), (5, r"\b(prototype|prototyping|technical uncertainty|unproven technology|uncertain interface)\b")),
+        "schedule_pressure": ((1, r"\b(flexible schedule|no deadline|no schedule constraint)\b"), (5, r"\b(urgent|time[- ]boxed|tight deadline|launch within|deliver within|by the end of)\b")),
+        "feedback": ((1, r"\b(no stakeholder feedback|stakeholders unavailable|no user feedback)\b"), (5, r"\b(weekly feedback|frequent feedback|available for feedback|regular user feedback|stakeholders participate)\b")),
+        "verification": ((1, r"\b(no formal verification|informal testing only)\b"), (5, r"\b(formal verification|verification and validation|requirement[- ]linked tests|test each requirement|independent verification|formal sign[- ]off)\b")),
+        "delivery_cadence": ((1, r"\b(one|single) planned release\b"), (5, r"\b(continuous delivery|continuous deployment|daily releases|frequent releases)\b")),
+        "modularity": ((1, r"\b(tightly coupled|inseparable components|single indivisible release)\b"), (5, r"\b(independent modules|independently deliverable|modular scope|separate increments|phased releases)\b")),
+    }
+    result = {}
+    for key, choices in patterns.items():
+        match, score = _matched_evidence(text, choices)
+        result[key] = {"score": score, "evidence": match.group(0) if match else "", "rationale": "Rule-based fallback; confirm this factor with the project team." if match else "No explicit supporting text found; excluded from model ranking."}
+    return result
 
-    stable = stability_score >= 4
-    clear = clarity_score >= 4
-    unclear = clarity_score <= 2
-    high_risk_or_analysis = risk_score >= 5 or risk_analysis_score >= 5
-    complex_project = complexity_score >= 4
-    prototype_helpful = early_prototype_score >= 4
-    iterative = iterative_score >= 4
-    customer_available = bool(stakeholder_ids)
-    time_pressure = time_score >= 4
 
+def _assessment_to_factors(assessment: dict[str, dict], requirements: list[Requirement]) -> tuple[dict[str, int], set[str], list[SdlcFactor]]:
+    values: dict[str, int] = {}
+    known: set[str] = set()
+    displayed: list[SdlcFactor] = []
+    for key, (name, low_label, high_label) in _FACTOR_LABELS.items():
+        entry = assessment.get(key, {})
+        score = entry.get("score")
+        evidence = str(entry.get("evidence", "")).strip()
+        rationale = str(entry.get("rationale", "")).strip()
+        # An LLM rating without an exact source quote is treated as unknown.
+        if isinstance(score, bool) or not isinstance(score, int) or score not in range(1, 6) or not evidence:
+            score = 3
+            value = "Not evidenced"
+            rationale = rationale or "No validated supporting evidence was found; this factor is excluded from ranking."
+        else:
+            values[key] = int(score)
+            known.add(key)
+            value = low_label if score <= 2 else high_label if score >= 4 else "Moderate"
+            rationale = f"Evidence: ‘{evidence}’. {rationale}" if rationale else f"Evidence: ‘{evidence}’."
+        linked_ids = _requirement_ids(requirements, {Category.SECURITY, Category.PRIVACY, Category.REGULATORY, Category.AUDIT}) if key in {"failure_impact", "verification"} else []
+        displayed.append(_factor(name, int(score), value, rationale, linked_ids))
+    return values, known, displayed
+
+
+def recommend(
+    requirements: list[Requirement],
+    project: Project | None = None,
+    factor_assessment: dict[str, dict] | None = None,
+) -> SdlcRecommendation:
+    """Rank model profiles using evidence-backed, equally weighted project factors."""
+    project_text = " ".join(
+        [project.functionality if project else ""]
+        + [chunk.get("text", "") for doc in (project.documents if project else [])
+           if doc.get("name") in {"Project context", "Stakeholder interview"}
+           for chunk in doc.get("chunks", [])]
+        + [req.statement for req in requirements]
+        + [source.excerpt for req in requirements for source in req.evidence if not source.document_id.startswith("KB-")]
+    )
+    assessment = factor_assessment if factor_assessment is not None else _rule_assessment(project_text)
+    factor_values, known_factors, factors = _assessment_to_factors(assessment, requirements)
     options = [
-        SdlcOption(name="Waterfall", score=_score(42, [(stable, 25), (clear, 20), (not iterative, 8), (high_risk_or_analysis, 5), (unclear, -20)]), suitability="Best when requirements are stable, fully specified, and changes are controlled."),
-        SdlcOption(name="V-Shape", score=_score(44, [(stable, 20), (clear, 18), (high_risk_or_analysis, 18), (unclear, -18)]), suitability="Best when each specification stage needs a linked verification and validation activity."),
-        SdlcOption(name="Prototyping", score=_score(45, [(prototype_helpful, 26), (unclear, 18), (customer_available, 10), (complex_project, 8)]), suitability="Best for validating uncertain user needs, workflows, and interfaces before committing to a full build."),
-        SdlcOption(name="RAD", score=_score(40, [(time_pressure, 25), (customer_available, 20), (iterative, 15), (high_risk_or_analysis, -10), (complex_project, -8)]), suitability="Best for time-boxed delivery with available users and modular, lower-risk scope."),
-        SdlcOption(name="Spiral", score=_score(43, [(high_risk_or_analysis, 27), (complex_project, 18), (prototype_helpful, 12), (iterative, 8)]), suitability="Best when risk analysis, prototypes, and repeated risk-reduction cycles are central."),
-        SdlcOption(name="Incremental", score=_score(46, [(iterative, 18), (complex_project, 12), (prototype_helpful, 10), (customer_available, 8), (time_pressure, 8)]), suitability="Best when value can be divided into validated, independently testable increments."),
-        SdlcOption(name="Agile", score=_score(45, [(iterative, 22), (customer_available, 18), (prototype_helpful, 12), (unclear, 10), (high_risk_or_analysis, 3)]), suitability="Best for frequent feedback and evolving requirements, with planned governance for high-risk work."),
-        SdlcOption(name="DevSecOps", score=_score(44, [(iterative, 18), (high_risk_or_analysis, 22), (complex_project, 8), (customer_available, 6)]), suitability="Best where iterative delivery is paired with automated security, assurance, and operational controls."),
-        SdlcOption(name="Agile–V-Model hybrid", score=_score(43, [(iterative, 15), (high_risk_or_analysis, 20), (clear, 8), (complex_project, 8)]), suitability="Best where evolving delivery needs formal verification and validation gates for regulated scope."),
+        SdlcOption(name=name, score=_fit_score(factor_values, known_factors, profile), suitability=_MODEL_SUITABILITY[name])
+        for name, profile in _MODEL_PROFILES.items()
     ]
-    options.sort(key=lambda option: option.score, reverse=True)
+    options.sort(key=lambda option: (-option.score, option.name))
     choice = options[0].name
-    factor_summary = ", ".join(f"{factor.name.lower()} is {factor.value.lower()}" for factor in factors[:5])
+    margin = options[0].score - options[1].score if len(options) > 1 else 0
+    if not known_factors:
+        summary = "No SDLC decision factors were supported by explicit evidence, so all models have the same neutral relative score."
+    else:
+        summary = f"The ranking compares {len(known_factors)} evidence-backed factors with equal weight; factors without validated evidence are excluded."
+    if margin < 5:
+        summary += " The top options are close, so the ranking is inconclusive and needs reviewer judgment."
+    else:
+        summary += f" {choice} is the best profile match in this comparison."
     return SdlcRecommendation(
         recommended_sdlc=choice,
         factors=factors,
         options=options,
-        justification=f"{choice} has the highest transparent score because {factor_summary}. Factors marked 'Not evidenced' are deliberately neutral and require stakeholder confirmation before the SDLC is approved.",
+        justification=summary + " Scores are relative fit points, not probabilities or measured accuracy; approve the model only after project review.",
         workflow=[
-            WorkflowPhase(phase="Validate requirements", activities=["Resolve quality issues", "Confirm stability, time constraints, and expected changes", "Prioritise requirement baseline"], roles=["Business analyst", "Customer representative"], deliverables=["Validated requirements", "SDLC factor assessment"], gate="Stakeholder confirms project assumptions"),
-            WorkflowPhase(phase="Plan the model", activities=["Review ranked SDLC options", "Plan risk analysis", "Define iteration or stage gates"], roles=["Project manager", "Architect", "Risk owner"], deliverables=["Approved SDLC decision", "Risk register"], gate="Engineering and business approval"),
-            WorkflowPhase(phase="Develop and validate", activities=["Build planned scope", "Test against acceptance criteria", "Review feedback and risks"], roles=["Developers", "QA", "Customer representative"], deliverables=["Working increment or verified stage", "Test evidence"], gate="Quality and stakeholder acceptance"),
-            WorkflowPhase(phase="Release and learn", activities=["Release approved scope", "Monitor outcomes", "Reassess requirement changes and risks"], roles=["Operations", "Product owner", "Project manager"], deliverables=["Release record", "Updated SDLC assessment"], gate="Release and change-control approval"),
+            WorkflowPhase(phase="Validate requirements", activities=["Resolve quality issues and stakeholder conflicts", "Confirm stability, schedule, change, and failure-impact assumptions", "Confirm regulatory and policy applicability with authorised reviewers", "Prioritise and baseline requirements with source traceability"], roles=["Business analyst", "Product owner", "Compliance officer", "Customer representative"], deliverables=["Validated requirements", "Source traceability matrix", "SDLC factor assessment"], gate="Business and compliance reviewers confirm project assumptions and requirement baseline"),
+            WorkflowPhase(phase="Plan the model", activities=["Review ranked SDLC options", "Threat-model sensitive data, identities, interfaces, and financial transactions", "Plan risk analysis and control ownership", "Map requirements to verification evidence and define stage or iteration gates"], roles=["Project manager", "Architect", "Security officer", "Compliance officer", "Risk owner"], deliverables=["Approved SDLC decision", "Threat model", "Risk register", "Verification and compliance plan"], gate="Project manager, architect, security, and compliance reviewers approve the plan"),
+            WorkflowPhase(phase="Develop and validate", activities=["Build planned scope", "Test requirements against measurable acceptance criteria", "Run security, privacy, access-control, and transaction-integrity checks where applicable", "Review resilience, audit evidence, stakeholder feedback, and open risks"], roles=["Developers", "QA", "Security officer", "Operations", "Customer representative"], deliverables=["Working increment or verified stage", "Test and security evidence", "Updated traceability matrix", "Resolved issue record"], gate="Quality, security, and business owners accept evidence before progression"),
+            WorkflowPhase(phase="Release and learn", activities=["Confirm required compliance and security approvals", "Release approved scope with rollback and monitoring plans", "Monitor operational and control outcomes", "Reassess requirement changes, incidents, and risks"], roles=["Operations", "Product owner", "Project manager", "Security officer", "Compliance officer"], deliverables=["Release and approval record", "Monitoring and rollback plan", "Updated SDLC assessment"], gate="Documented security and compliance approval is required before production release"),
         ],
     )

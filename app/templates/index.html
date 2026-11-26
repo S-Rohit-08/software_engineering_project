@@ -4,24 +4,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f5f7fa">
-    <title>FinReq | Financial systems workbench</title>
-    <script>
-      (() => {
-        try {
-          const theme = localStorage.getItem("finreq-theme");
-          document.documentElement.dataset.theme = theme === "dark" || theme === "light"
-            ? theme
-            : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-        } catch (_) { /* Theme preference is optional when storage is unavailable. */ }
-      })();
-    </script>
+    <title>Financial Requirements Assistant | Software planning</title>
     <link rel="stylesheet" href="/static/styles.css">
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="#overview" aria-label="FinReq home">
+      <a class="brand" href="#overview" aria-label="Financial Requirements Assistant home">
         <span class="brand-mark" aria-hidden="true">F</span>
-        <span class="brand-copy"><strong>FinReq</strong><small>Systems workbench</small></span>
+        <span class="brand-copy"><strong>Financial Requirements Assistant</strong><small>Software planning</small></span>
       </a>
       <div class="topbar-context"><span class="context-dot" aria-hidden="true"></span><span>Financial services</span><span class="context-divider">/</span><span>Requirements engineering</span></div>
       <div class="topbar-actions">
@@ -30,114 +20,95 @@
           <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.6 8.6 0 0 1 8.8 3.5 8.7 8.7 0 1 0 20.5 15.2Z"></path></svg>
           <span class="theme-label">Dark mode</span>
         </button>
-        <span id="projectState" class="state"><i aria-hidden="true"></i>No project loaded</span>
-        <a id="exportLink" class="button button-secondary is-hidden" title="Download the complete project record, decisions, agent runs, and audit history as JSON" download>Project record</a>
-        <a id="artefactsLink" class="button button-quiet is-hidden" title="Download generated SRS, stories, use cases, risks, and traceability as JSON">Artefacts</a>
+        <span id="projectState" class="state"><i aria-hidden="true"></i>No project selected</span>
+        <a id="exportLink" class="button button-secondary is-hidden" title="Download project requirements, decisions, activity, and audit history as JSON" download>Project data</a>
+        <a id="srsLink" class="button button-primary is-hidden" title="Download the structured Software Requirements Specification as a Word document">SRS document</a>
+        <a id="artefactsLink" class="button button-quiet is-hidden" title="Download structured project analysis data as JSON">Analysis data</a>
+        <span id="authIdentity" class="auth-identity" aria-live="polite"></span>
+        <button id="authLogout" class="button button-quiet is-hidden" type="button">Sign out</button>
       </div>
     </header>
+    <section id="authPanel" class="auth-panel is-hidden" aria-labelledby="authHeading">
+      <div><p class="eyebrow">ACCOUNT ACCESS</p><h2 id="authHeading">Sign in to Financial Requirements Assistant</h2><p>Enter the access key provided by your administrator. Your session stays in this browser tab.</p></div>
+      <form id="authForm"><label for="authToken">Access key</label><input id="authToken" type="password" autocomplete="current-password" required><button class="button button-primary" type="submit">Sign in</button><span id="authMessage" role="status"></span></form>
+    </section>
 
     <main id="overview" class="main-content">
       <section class="page-intro">
         <div class="intro-copy-block">
           <p class="eyebrow"><span class="eyebrow-mark"></span> FINANCIAL SYSTEMS <span class="eyebrow-divider">/</span> PROJECT ANALYSIS</p>
           <h1>Build a dependable<br><span>requirements baseline.</span></h1>
-          <p class="intro-copy">Bring business context and approved source material into one reviewable workspace. Specialist agents help structure requirements, surface risks, and assess delivery approaches.</p>
+          <p class="intro-copy">Turn a project brief and supporting material into traceable requirements, reviewable risks, and a delivery approach recommendation.</p>
         </div>
-        <aside class="trust-panel" aria-label="Workspace principles">
+        <aside class="trust-panel" aria-label="Review and source handling">
           <div class="trust-icon" aria-hidden="true">✓</div>
-          <div class="trust-metric"><span class="meta-label">DECISION STANDARD</span><strong>Evidence linked</strong><small>Human approval required</small></div>
+          <div class="trust-metric"><span class="meta-label">SOURCE TRACEABILITY</span><strong>Evidence linked</strong><small>Review before approval</small></div>
           <div class="trust-rule"></div>
-          <div class="trust-metric"><span class="meta-label">PROCESSING</span><strong>Local workspace</strong><small>Sources are prepared before indexing</small></div>
+          <div class="trust-metric"><span class="meta-label">SOURCE HANDLING</span><strong>Sensitive patterns masked</strong><small>Common identifiers are removed before analysis</small></div>
         </aside>
       </section>
 
-      <nav class="workspace-nav" aria-label="Project workspace sections">
-        <a class="nav-link is-current" href="#projectSetup" data-target="projectSetup"><span class="nav-number">01</span><span>Project setup</span></a>
+      <nav class="workspace-nav" aria-label="Project sections">
+        <a class="nav-link is-current" href="#projectSetup" data-target="projectSetup"><span class="nav-number">01</span><span>Project brief</span></a>
         <a class="nav-link is-locked" href="#documentsPanel" data-target="documentsPanel" aria-disabled="true"><span class="nav-number">02</span><span>Evidence</span></a>
         <a class="nav-link is-locked" href="#requirementsPanel" data-target="requirementsPanel" aria-disabled="true"><span class="nav-number">03</span><span>Requirements</span></a>
-        <a class="nav-link is-locked" href="#qualityPanel" data-target="qualityPanel" aria-disabled="true"><span class="nav-number">04</span><span>Review</span></a>
-        <a class="nav-link is-locked" href="#sdlcPanel" data-target="sdlcPanel" aria-disabled="true"><span class="nav-number">05</span><span>SDLC plan</span></a>
+        <a class="nav-link is-locked" href="#sdlcPanel" data-target="sdlcPanel" aria-disabled="true"><span class="nav-number">04</span><span>Delivery approach</span></a>
         <span class="nav-spacer"></span>
-        <span class="agent-count"><span class="agent-count-dot"></span> Multi-agent workflow</span>
+        <span class="agent-count"><span class="agent-count-dot"></span> AI-assisted analysis</span>
       </nav>
 
       <section id="projectSetup" class="section-block setup-section" aria-labelledby="workspace-title">
         <div class="section-heading">
-          <div><p class="eyebrow">01 <span class="eyebrow-divider">/</span> PROJECT FOUNDATION</p><h2 id="workspace-title">Define the system</h2><p class="section-copy">Set the business context first. A few guided questions then help capture rules, exceptions, data, and delivery constraints.</p></div>
-          <span class="section-index">STEP 1 OF 5</span>
+          <div><p class="eyebrow">01 <span class="eyebrow-divider">/</span> PROJECT BRIEF</p><h2 id="workspace-title">Describe your project</h2><p class="section-copy">Summarize the goal, users, and key rules. The assistant will prepare draft requirements and flag details for review.</p></div>
+          <span class="section-index">STEP 1 OF 4</span>
         </div>
 
         <div class="setup-layout">
           <form id="projectBriefForm" class="intake panel-card">
-            <div class="form-section-title"><span class="form-section-icon" aria-hidden="true">A</span><div><strong>Business context</strong><small>Required to create a useful project brief</small></div></div>
-            <div class="field-grid field-grid-two">
-              <label>Financial service or product<input id="functionality" placeholder="e.g. Digital loan origination" required minlength="3"></label>
-              <label>Service domain<select id="sector"><option>Banking</option><option>Payments</option><option>Lending</option><option>Insurance</option><option>Investment &amp; wealth</option><option>Financial infrastructure</option><option>Other financial service</option></select></label>
-            </div>
-            <div class="field-grid field-grid-two">
-              <label>Business objective<textarea id="businessObjective" placeholder="What problem should this solve, and why does it matter?" required></textarea></label>
-              <label>Users and roles<textarea id="usersRoles" placeholder="Who uses it, and what must each role be able to do?" required></textarea></label>
-            </div>
-            <div class="form-section-title form-section-secondary"><span class="form-section-icon" aria-hidden="true">B</span><div><strong>Scope and reference material</strong><small>Optional details make the analysis more specific</small></div></div>
-            <div class="field-grid field-grid-two">
-              <label>Your role in this project <span class="optional">OPTIONAL</span><select id="stakeholderRole"><option>General project team</option><option>Customer / end user</option><option>Business analyst / product owner</option><option>Software architect / developer</option><option>Information security / privacy</option><option>Compliance / legal</option><option>Risk management</option><option>Operations</option><option>Audit / regulator</option><option>Other stakeholder</option></select><small>Follow-up questions will give your role’s concerns earlier priority.</small></label>
-              <label>Regulatory jurisdiction<select id="jurisdiction"><option>Cross-jurisdictional</option><option>India</option><option>United States</option><option>United Kingdom</option><option>European Union</option><option>Other / to be confirmed</option></select><small>Other jurisdictions rely on your approved source documents.</small></label>
-            </div>
+            <div class="form-section-title"><span class="form-section-icon" aria-hidden="true">A</span><div><strong>Project context</strong><small>Describe the project in your own words</small></div></div>
+            <label for="functionality">Project description<textarea id="functionality" required minlength="3" maxlength="19985" placeholder="Describe the goal, users, workflows, rules, exceptions, data, security needs, integrations, scale, and constraints. Include the country or jurisdiction when relevant."></textarea></label>
             <div class="field-grid field-grid-two field-grid-bottom">
-              <label class="upload-label"><span>Supporting documents <span class="optional">OPTIONAL</span></span><input id="files" type="file" accept=".txt,.md,.csv,.pdf,.docx" multiple><small>Policies, process notes, or requirements · 5 MB per file</small></label>
+              <label class="upload-label"><span>Supporting documents <span class="optional">OPTIONAL</span></span><input id="files" type="file" accept=".txt,.md,.csv,.pdf,.docx" multiple><small>Policies, process notes, or requirements · up to 10 files, 5 MB each</small></label>
             </div>
-            <div class="form-footer"><p>Common account, card, tax-ID, and national-ID patterns are masked before indexing.</p><button class="button button-primary" type="submit">Continue to project questions <span aria-hidden="true">→</span></button></div>
+            <div class="form-footer"><p>Common account, card, tax-ID, and national-ID patterns are masked before processing.</p><button class="button button-primary" type="submit">Create project <span aria-hidden="true">→</span></button></div>
           </form>
 
           <aside class="setup-aside">
             <div class="aside-heading"><span class="aside-overline">WHAT WE WILL CAPTURE</span><span class="aside-signal" aria-hidden="true"></span></div>
-            <h3>A clearer brief,<br>one decision at a time.</h3>
-            <p>Questions adapt to the financial workflow you describe. Skip any detail you do not know and finish when you have enough context.</p>
+            <h3>One prompt,<br>full project context.</h3>
+            <p>Include whatever you know in one description. Unknown details can remain open for review after generation.</p>
             <ol class="capture-list">
               <li><span>01</span><div><strong>Workflow and outcomes</strong><small>Normal path and expected result</small></div></li>
               <li><span>02</span><div><strong>Rules and exceptions</strong><small>Eligibility, failures, approvals</small></div></li>
               <li><span>03</span><div><strong>Controls and delivery</strong><small>Data, security, operations, change</small></div></li>
             </ol>
-            <div class="aside-foot"><span class="lock-mark" aria-hidden="true">⌑</span><span>Drafts remain advisory until approved by your team.</span></div>
+            <div class="aside-foot"><span class="lock-mark" aria-hidden="true">⌑</span><span>Generated requirements remain drafts until reviewed and approved.</span></div>
           </aside>
         </div>
 
-        <section id="activeQuestionsPanel" class="question-card is-hidden" aria-live="polite">
-          <div class="question-card-top"><div><p class="eyebrow">GUIDED PROJECT QUESTIONS</p><span id="questionProgress" class="state"></span></div><span id="answerCount" class="muted"></span></div>
-          <div class="progress-track"><span id="questionProgressBar"></span></div>
-          <p id="questionTopic" class="question-topic"></p><h3 id="activeQuestion"></h3>
-          <textarea id="questionResponse" placeholder="Add the information you know. Specific rules, limits, conditions, and outcomes help produce better requirements."></textarea>
-          <div class="question-actions"><button id="saveAndContinue" class="button button-primary" type="button">Save and continue <span aria-hidden="true">→</span></button><button id="skipQuestion" class="button button-secondary" type="button">Skip for now</button><button id="finishGuidedQuestions" class="button button-quiet" type="button">Use current answers</button></div>
-        </section>
-        <section id="projectContextReady" class="question-card setup-complete is-hidden"><p class="eyebrow">PROJECT CONTEXT READY</p><h3>Ready to create your workspace</h3><p id="projectContextSummary" class="muted"></p><button id="createProject" class="button button-primary" type="button">Create project workspace <span aria-hidden="true">→</span></button></section>
       </section>
 
       <section id="documentsPanel" class="section-block panel-section is-hidden" aria-labelledby="documents-title">
-        <div class="section-heading"><div><p class="eyebrow">02 <span class="eyebrow-divider">/</span> EVIDENCE BASE</p><h2 id="documents-title">Indexed project evidence</h2><p class="section-copy">Search or review your project-specific vector index, then generate evidence-linked requirements.</p></div><button id="generateButton" class="button button-primary" type="button" title="Runs the requirements, compliance and risk, and documentation stages">Generate requirements <span aria-hidden="true">→</span></button></div>
-        <div id="ragSummary" class="rag-summary" aria-label="Vector index status"></div><div id="documentList" class="document-list"></div>
-        <div class="retrieval-card"><div class="retrieval-toolbar"><label>Search indexed evidence<input id="retrievalQuery" placeholder="Search for a workflow, rule, control, or exception"></label><button id="retrieveButton" class="button button-secondary" type="button">Search evidence</button><span id="retrievalCount" class="count"></span></div><div id="retrievalResults" class="retrieval-results"></div></div>
+        <div class="section-heading"><div><p class="eyebrow">02 <span class="eyebrow-divider">/</span> PROJECT SOURCES</p><h2 id="documents-title">Source material</h2><p class="section-copy">Review the project information and supporting sources used to ground the requirements.</p></div><div class="section-actions"><button id="generateButton" class="button button-primary" type="button" title="Draft requirements and supporting project analysis">Generate requirements <span aria-hidden="true">→</span></button><button id="deleteProject" class="button button-danger is-hidden" type="button" title="Permanently delete this project and its source files">Delete project</button></div></div>
+        <div id="ragSummary" class="rag-summary" aria-label="Source preparation status"></div><div id="documentList" class="document-list"></div>
+        <div class="retrieval-card"><div class="retrieval-toolbar"><label>Search project sources<input id="retrievalQuery" placeholder="Find a workflow, rule, control, or exception"></label><button id="retrieveButton" class="button button-secondary" type="button">Search sources</button><span id="retrievalCount" class="count"></span></div><div id="retrievalResults" class="retrieval-results"></div></div>
       </section>
 
       <section id="requirementsPanel" class="section-block panel-section is-hidden" aria-labelledby="requirements-title">
-        <div class="section-heading"><div><p class="eyebrow">03 <span class="eyebrow-divider">/</span> REQUIREMENTS AGENT · HUMAN REVIEW</p><h2 id="requirements-title">Structured requirements</h2><p class="section-copy">Each draft links to source evidence. Review status and quality findings before baselining.</p></div><span id="requirementCount" class="count"></span></div>
+        <div class="section-heading"><div><p class="eyebrow">03 <span class="eyebrow-divider">/</span> REQUIREMENTS · REVIEW</p><h2 id="requirements-title">Draft requirements</h2><p class="section-copy">Each requirement links to its supporting source. Review the acceptance criteria and open findings before approval.</p></div><span id="requirementCount" class="count"></span></div>
         <div id="requirementsList" class="requirements-list"></div>
       </section>
 
-      <section id="qualityPanel" class="section-block panel-section is-hidden" aria-labelledby="quality-title">
-        <div class="section-heading"><div><p class="eyebrow">04 <span class="eyebrow-divider">/</span> QUALITY &amp; CONTROL REVIEW</p><h2 id="quality-title">Review queue</h2><p class="section-copy">Resolve ambiguity, gaps, and control questions with the relevant stakeholders.</p></div><span id="issueCount" class="count"></span></div>
-        <div id="issuesList" class="issues-list"></div>
-      </section>
-
       <section id="agentActivityPanel" class="section-block panel-section is-hidden" aria-labelledby="agent-activity-title">
-        <div class="section-heading"><div><p class="eyebrow">ORCHESTRATION TRACE</p><h2 id="agent-activity-title">Agent hand-offs</h2><p class="section-copy">A concise record of which specialist ran and what it produced.</p></div></div>
+        <div class="section-heading"><div><p class="eyebrow">ANALYSIS ACTIVITY</p><h2 id="agent-activity-title">Specialist activity</h2><p class="section-copy">Review the analyses completed and the results each contributed.</p></div></div>
         <div id="agentRunList" class="agent-run-list"></div>
       </section>
 
       <section id="sdlcPanel" class="section-block panel-section is-hidden" aria-labelledby="sdlc-title">
-        <div class="section-heading"><div><p class="eyebrow">05 <span class="eyebrow-divider">/</span> GOVERNANCE &amp; SDLC</p><h2 id="sdlc-title">Delivery model advisory</h2><p class="section-copy">Compare ranked delivery options and a tailored workflow. The final choice remains subject to human approval.</p></div><button id="sdlcButton" class="button button-primary" type="button">Run SDLC analysis <span aria-hidden="true">→</span></button></div>
+        <div class="section-heading"><div><p class="eyebrow">04 <span class="eyebrow-divider">/</span> DELIVERY PLANNING</p><h2 id="sdlc-title">Development approach</h2><p class="section-copy">Compare lifecycle models and review a suggested project workflow before selecting an approach.</p></div><button id="sdlcButton" class="button button-primary" type="button">Recommend an approach <span aria-hidden="true">→</span></button></div>
         <div id="sdlcResult"></div>
       </section>
-      <footer class="page-footer"><span>FINREQ <span class="footer-dot">·</span> REQUIREMENTS ENGINEERING</span><span>Advisory outputs <span class="footer-dot">·</span> authorised human decisions</span></footer>
+      <footer class="page-footer"><span>FINANCIAL REQUIREMENTS ASSISTANT <span class="footer-dot">·</span> SOFTWARE PLANNING</span><span>Recommendations require stakeholder review</span></footer>
     </main>
     <div id="toast" role="status" aria-live="polite"></div>
     <script src="/static/app.js"></script>

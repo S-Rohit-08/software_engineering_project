@@ -1,0 +1,321 @@
+{
+  "title": "FinReq Studio synthetic requirements benchmark",
+  "version": "1.0",
+  "notice": "Synthetic seed annotations for evaluation tooling only. Expert validation is still required; they are not representative evidence of real institution performance or regulatory applicability. Expected control IDs are provisional synthetic annotations of prototype control themes, not validated regulatory applicability.",
+  "cases": [
+    {
+      "id": "digital_banking_onboarding",
+      "domain": "Digital banking / customer onboarding",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "Applicants submit identity details and proof of address. A reviewer must resolve a mismatch before account activation."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "Customers must see the review status and receive a reason when onboarding is declined."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "DBO-1",
+          "categories": [
+            "Functional",
+            "Privacy"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "DBO-2",
+          "categories": [
+            "Functional",
+            "Usability"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [
+        {
+          "type": "ambiguity",
+          "requirement_id": "DBO-1"
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_control_ids": [
+        "FIN-ACCESS",
+        "FIN-DATA",
+        "FIN-AUDIT"
+      ]
+    },
+    {
+      "id": "loan_origination",
+      "domain": "Loan processing",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "The platform shall calculate an affordability result from verified income and declared liabilities."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "An underwriter must record a reason when overriding an automated decline."
+        },
+        {
+          "id": "DOC-001:chunk-003",
+          "text": "Applications with a debt-to-income ratio greater than 40 percent shall be declined."
+        },
+        {
+          "id": "DOC-001:chunk-004",
+          "text": "Applications with a debt-to-income ratio of 40 percent or greater shall remain eligible for manual review."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "LOAN-1",
+          "categories": [
+            "Functional",
+            "Data management"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "LOAN-2",
+          "categories": [
+            "Functional",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "LOAN-3",
+          "categories": [
+            "Functional",
+            "Business"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-003"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "LOAN-4",
+          "categories": [
+            "Functional",
+            "Business"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-004"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [],
+      "expected_conflicts": [
+        [
+          "LOAN-3",
+          "LOAN-4"
+        ]
+      ],
+      "expected_control_ids": [
+        "FIN-DATA",
+        "FIN-AUDIT"
+      ]
+    },
+    {
+      "id": "payment_processing",
+      "domain": "Payment systems",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "The payment service shall reject a duplicate client transaction reference and return the original transaction status."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "The settlement report shall reconcile accepted transactions against the ledger before close."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "PAY-1",
+          "categories": [
+            "Functional",
+            "Data management"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "PAY-2",
+          "categories": [
+            "Functional",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [],
+      "expected_conflicts": [],
+      "expected_control_ids": [
+        "FIN-TRANSACTION",
+        "FIN-AUDIT",
+        "FIN-ACCESS"
+      ]
+    },
+    {
+      "id": "fraud_detection",
+      "domain": "Fraud detection",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "The monitoring service shall create a case when a transaction rule is triggered and preserve the matched rule and event references."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "An investigator may close a case only after recording a disposition and supporting evidence."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "FRAUD-1",
+          "categories": [
+            "Functional",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "FRAUD-2",
+          "categories": [
+            "Functional",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [],
+      "expected_conflicts": [],
+      "expected_control_ids": [
+        "FIN-FINCRIME",
+        "FIN-AUDIT",
+        "FIN-TRANSACTION"
+      ]
+    },
+    {
+      "id": "insurance_claims",
+      "domain": "Insurance claims",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "A claimant shall be able to upload supporting documents and view which requested items remain outstanding."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "A claims adjuster must record the evidence and rationale supporting a settlement decision."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "INS-1",
+          "categories": [
+            "Functional",
+            "Usability"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "INS-2",
+          "categories": [
+            "Functional",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [],
+      "expected_conflicts": [],
+      "expected_control_ids": [
+        "FIN-DATA",
+        "FIN-AUDIT"
+      ]
+    },
+    {
+      "id": "regulatory_reporting",
+      "domain": "Regulatory reporting",
+      "synthetic": true,
+      "source_chunks": [
+        {
+          "id": "DOC-001:chunk-001",
+          "text": "The reporting analyst shall validate each mandatory field against the approved reporting schema before submission."
+        },
+        {
+          "id": "DOC-001:chunk-002",
+          "text": "A compliance officer must approve a corrected report, and the system shall retain the submitted version and approval record."
+        }
+      ],
+      "gold_requirements": [
+        {
+          "id": "REG-1",
+          "categories": [
+            "Functional",
+            "Regulatory"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-001"
+          ],
+          "acceptance_criteria_required": true
+        },
+        {
+          "id": "REG-2",
+          "categories": [
+            "Functional",
+            "Regulatory",
+            "Audit / reporting"
+          ],
+          "source_chunk_ids": [
+            "DOC-001:chunk-002"
+          ],
+          "acceptance_criteria_required": true
+        }
+      ],
+      "expected_quality_findings": [],
+      "expected_conflicts": [],
+      "expected_control_ids": [
+        "FIN-AUDIT",
+        "FIN-DATA"
+      ]
+    }
+  ]
+}

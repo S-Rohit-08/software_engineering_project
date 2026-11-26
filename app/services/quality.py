@@ -7,6 +7,22 @@ from app.schemas import QualityIssue, Requirement
 
 VAGUE = {"fast", "secure", "easy", "appropriate", "efficient", "robust", "user-friendly", "adequate", "clear", "consistent"}
 UNDEFINED_TERMS = {"etc", "as needed", "where applicable", "appropriate", "suitable"}
+CONFLICT_STOP_WORDS = {"shall", "must", "should", "will", "system", "using", "used", "provide", "ensure", "require"}
+POSITIVE_OUTCOMES = {"approve", "approves", "approved", "accept", "accepts", "accepted", "allow", "allows", "allowed", "enable", "enables", "enabled", "permit", "permits", "permitted", "eligible", "eligibility", "retain", "retains", "retained"}
+NEGATIVE_OUTCOMES = {"decline", "declines", "declined", "reject", "rejects", "rejected", "deny", "denies", "denied", "prohibit", "prohibits", "prohibited", "disable", "disables", "disabled", "ineligible", "delete", "deletes", "deleted"}
+
+
+def _conflicting(first: str, second: str, first_tokens: set[str], second_tokens: set[str]) -> bool:
+    shared = first_tokens & second_tokens
+    union = first_tokens | second_tokens
+    if len(shared) < 2 or len(shared) / max(1, len(union)) < 0.25:
+        return False
+    first_words = set(re.findall(r"[a-z]+", first.casefold()))
+    second_words = set(re.findall(r"[a-z]+", second.casefold()))
+    first_negated = bool(re.search(r"\b(not|never|without|prohibit(?:s|ed|ing)?|deny|denies|denied|disable[sd]?)\b", first.casefold()))
+    second_negated = bool(re.search(r"\b(not|never|without|prohibit(?:s|ed|ing)?|deny|denies|denied|disable[sd]?)\b", second.casefold()))
+    opposite_outcomes = bool(first_words & POSITIVE_OUTCOMES and second_words & NEGATIVE_OUTCOMES) or bool(second_words & POSITIVE_OUTCOMES and first_words & NEGATIVE_OUTCOMES)
+    return first_negated != second_negated or opposite_outcomes
 
 
 def analyse(requirements: list[Requirement]) -> list[QualityIssue]:
@@ -36,14 +52,13 @@ def analyse(requirements: list[Requirement]) -> list[QualityIssue]:
         ))
 
     for index, first in enumerate(requirements):
-        normalized = set(re.findall(r"[a-z]{5,}", first.statement.lower()))
+        tokens = set(re.findall(r"[a-z]{4,}", first.statement.casefold())) - CONFLICT_STOP_WORDS
         for second in requirements[index + 1:]:
-            other = set(re.findall(r"[a-z]{5,}", second.statement.lower()))
-            if normalized and len(normalized & other) / len(normalized | other) > 0.72:
+            other = set(re.findall(r"[a-z]{4,}", second.statement.casefold())) - CONFLICT_STOP_WORDS
+            overlap = len(tokens & other) / max(1, len(tokens | other))
+            if overlap > 0.72:
                 issues.append(QualityIssue(id=f"QI-{len(issues)+1:03d}", requirement_id=first.id, check="Duplication", severity="Medium", message=f"Potential overlap with {second.id}.", recommendation="Merge, differentiate scope, or link the requirements."))
-            negation_words = {"not", "never", "without", "prohibit"}
-            shared = normalized & other
-            if shared and bool(negation_words & set(first.statement.lower().split())) != bool(negation_words & set(second.statement.lower().split())):
+            if _conflicting(first.statement, second.statement, tokens, other):
                 issues.append(QualityIssue(id=f"QI-{len(issues)+1:03d}", requirement_id=first.id, check="Potential conflict", severity="High", message=f"Potentially opposing statements detected with {second.id}.", recommendation="Ask the accountable stakeholders to resolve the conflict and record the decision."))
     return issues
 
