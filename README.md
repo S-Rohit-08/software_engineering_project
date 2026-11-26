@@ -5,15 +5,16 @@ Financial Requirements Assistant is a financial-sector requirements engineering 
 ## Agent workflow
 
 1. **Requirements Agent** — retrieves approved evidence, creates and classifies draft requirements, attaches citations, and runs deterministic quality checks.
-2. **Compliance & Risk Agent** — maps requirements to cross-jurisdictional financial engineering-control themes and, when India is identified in the project context, a small RBI source catalogue; it builds a risk register and source-to-requirement-to-control traceability records.
-3. **Documentation Agent** — derives an exportable SRS, user stories, use cases, risk register, compliance-control matrix, traceability matrix, assumptions/dependencies, and open issues.
-4. **Governance & SDLC Agent** — consumes the reviewed requirement set, uses its security, privacy, regulatory, audit, integration, and risk signals to rank SDLC options and generate workflow approval gates.
+2. **Quality Analysis Agent** — adds LLM-assisted checks for ambiguity, completeness, conflicts, and testability when an LLM provider is available; deterministic checks remain available without one.
+3. **Compliance & Risk Agent** — maps requirements to cross-jurisdictional financial engineering-control themes and, when India is identified in the project context, a small RBI source catalogue; it builds a risk register and source-to-requirement-to-control traceability records.
+4. **Documentation Agent** — derives an exportable SRS, user stories, use cases, risk register, compliance-control matrix, traceability matrix, assumptions/dependencies, and open issues.
+5. **Governance & SDLC Agent** — consumes the requirement set, uses its security, privacy, regulatory, audit, integration, and risk signals to rank SDLC options and generate workflow approval gates.
 
-The hand-off is explicit and sequential: compliance, risk, and documentation run only after requirements exist; SDLC analysis runs after requirement generation. Outputs are advisory, are recorded in the project audit trail, and remain pending human review. Control mappings are review prompts, not legal determinations.
+The hand-off is explicit: requirement generation is followed by quality analysis, compliance and risk analysis, and documentation; SDLC analysis is a separate step available after requirements have been generated. These are five specialised software components, not five autonomous LLMs: only selected checks use an LLM when configured, while other work uses application code and rules. Outputs are advisory, are recorded in the project audit trail, and remain pending human review. Control mappings are review prompts, not legal determinations.
 
 ## Highlights
 
-- Single project-context prompt for the goal, users, workflow, rules, exceptions, controls, scale, and delivery constraints; missing details remain for human review rather than triggering follow-up questions.
+- Single project-context prompt for the goal, users, workflow, rules, exceptions, controls, scale, and delivery constraints. Quality checks can create clarification questions for stakeholder follow-up; generation does not require answers to an interview.
 - Upload and process optional `.txt`, `.md`, `.csv`, `.pdf`, and `.docx` source documents. Prototype limits are 10 files, 5 MB per file, 20 MB total, 350,000 extracted source characters, 500 indexed chunks, and 20,000 project-context characters per project.
 - Mask common account/card, tax-ID, national-ID-like, email, phone, and IBAN patterns before indexing or LLM processing; model calls use separate system guardrails that treat retrieved and uploaded content as untrusted data.
 - Store embeddings in a persistent, per-project ChromaDB collection.
